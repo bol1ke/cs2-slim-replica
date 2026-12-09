@@ -21,7 +21,7 @@ WIN_MANIFEST_URL = "https://client-update.akamai.steamstatic.com/steam_client_wi
 
 # Steam 客户端组件包下载源（可用 CS2_STEAM_CDN 覆盖；部分网络下 steamcdn-a 不可达）
 STEAM_CDN_BASE = os.environ.get(
-    "CS2_STEAM_CDN", "https://client-update.akamai.steamstatic.com/client"
+    "CS2_STEAM_CDN", "https://client-update.akamai.steamstatic.com"
 ).rstrip("/")
 
 
