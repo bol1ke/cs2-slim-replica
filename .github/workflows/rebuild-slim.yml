@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      buildid: ${{ steps.buildid.outputs.buildid }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,19 +52,29 @@ jobs:
         id: version
         run: |
           REPO="$GITHUB_REPOSITORY"
-          LAST=$(gh release list --repo "$REPO" --json tagName --jq '.[0].tagName' 2>/dev/null || echo "v1.2.0")
-          BASE=$(echo "$LAST" | sed -n 's/^v\([0-9]*\)\.\([0-9]*\)\.[0-9]*$/\1.\2/p')
-          if [ -z "$BASE" ]; then BASE="1.2"; fi
-          MAJOR=${BASE%%.*}
-          MINOR=${BASE#*.}
-          TAG="v${MAJOR}.$((MINOR+1)).0"
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在，直接复用"
+          BID="${{ steps.buildid.outputs.buildid }}"
+          LAST=$(gh release list --repo "$REPO" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
+          LAST_ASSETS=0
+          if [ -n "$LAST" ]; then
+            LAST_ASSETS=$(gh release view "$LAST" --repo "$REPO" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+          fi
+          if [ -n "$LAST" ] && [ "$LAST_ASSETS" = "0" ]; then
+            TAG="$LAST"
+            echo "最新 Release $TAG 没有产物（上次构建失败），复用该版本重新上传"
           else
-            gh release create "$TAG" --repo "$REPO" \
-              --title "CS2 Slim 精简服务端 ${MAJOR}.$((MINOR+1)).0 (CS2 更新重建 buildid ${{ steps.buildid.outputs.buildid }})" \
-              --notes "检测到 CS2 更新 (buildid ${{ steps.buildid.outputs.buildid }})，自动重建。\n- Linux 核心包: cs2-slim.tar.gz\n- Windows 核心包: cs2-slim-win.zip" \
-              --latest=false
+            BASE=$(echo "${LAST:-v1.2.0}" | sed -n 's/^v\([0-9]*\)\.\([0-9]*\)\.[0-9]*$/\1.\2/p')
+            if [ -z "$BASE" ]; then BASE="1.2"; fi
+            MAJOR=${BASE%%.*}
+            MINOR=${BASE#*.}
+            TAG="v${MAJOR}.$((MINOR+1)).0"
+            if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+              echo "Release $TAG 已存在，直接复用"
+            else
+              gh release create "$TAG" --repo "$REPO" \
+                --title "CS2 Slim 精简服务端 ${MAJOR}.$((MINOR+1)).0 (CS2 更新重建 buildid ${BID})" \
+                --notes "$(printf '检测到 CS2 更新 (buildid %s)，自动重建。\n- Linux 核心包: cs2-slim.tar.gz\n- Windows 核心包: cs2-slim-win.zip' "${BID}")" \
+                --latest=false
+            fi
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
@@ -77,6 +88,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: cyqmq/cs2slim-cli
+          ref: v1.0.11
           path: cs2slim-cli
       - uses: actions/setup-python@v5
         with:
@@ -134,6 +146,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: cyqmq/cs2slim-cli
+          ref: v1.0.11
           path: cs2slim-cli
       - uses: actions/setup-python@v5
         with:
@@ -191,3 +204,38 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest
           echo "Release $TAG 已标记为 Latest，assets:"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+
+      - uses: actions/checkout@v4
+
+      - name: Commit buildid state (only after successful rebuild)
+        env:
+          BUILDID: ${{ needs.create-release.outputs.buildid }}
+        run: |
+          if ! printf '%s' "$BUILDID" | grep -Eq '^[0-9]+$'; then
+            echo "buildid 非数字（$BUILDID），跳过状态提交"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import datetime, json, os, pathlib
+          bid = os.environ["BUILDID"]
+          p = pathlib.Path("state/buildid.json")
+          data = {}
+          if p.exists():
+              try:
+                  data = json.loads(p.read_text(encoding="utf-8"))
+              except Exception:
+                  data = {}
+          data["buildid"] = bid
+          data.setdefault("depots", {})
+          data["checked_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add state/buildid.json
+          if git diff --cached --quiet; then
+            echo "state/buildid.json 无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore: CS2 buildid updated to $BUILDID (after successful rebuild)"
+          git push

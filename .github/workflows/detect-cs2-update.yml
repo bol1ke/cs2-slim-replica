@@ -1,8 +1,8 @@
 name: Detect CS2 Update
 
 # 每 4 小时检测一次 CS2 是否更新；检测到变化时：
-#   1. 更新 state/buildid.json
-#   2. 触发 Rebuild Slim Packages 工作流自动重建并发布新 Release
+#   1. 触发 Rebuild Slim Packages 工作流自动重建并发布新 Release
+#   2. 构建成功后由 rebuild-slim.yml 写入 state/buildid.json（失败则不写，下轮自动重试）
 
 on:
   schedule:
@@ -52,16 +52,20 @@ jobs:
             fi
           fi
 
-      - name: Commit state
-        if: steps.compare.outputs.first_run == 'true' || steps.compare.outputs.changed == 'true'
+      - name: Initialize state (first run only)
+        if: steps.compare.outputs.first_run == 'true'
         run: |
           mkdir -p state
           cp current.json state/buildid.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add state/buildid.json
-          git commit -m "chore: CS2 buildid updated to $(python3 -c "import json;print(json.load(open('current.json'))['buildid'])")"
+          git commit -m "chore: CS2 buildid initialized to $(python3 -c "import json;print(json.load(open('current.json'))['buildid'])")"
           git push
+
+      # 检测到更新时只触发重建，不在这里提交 state。
+      # state/buildid.json 由 rebuild-slim.yml 的 finalize 在构建全部成功后写入；
+      # 构建失败则 state 不前进，下一轮检测会自动重试同一版本。
 
       - name: Trigger rebuild
         if: steps.compare.outputs.changed == 'true'

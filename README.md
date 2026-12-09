@@ -76,16 +76,21 @@ bash ~/start.sh
 本仓库内置 GitHub Actions 自动检测与重建工作流（**无需配置任何 secret**）：
 
 - **Detect CS2 Update**：每 4 小时运行一次，用 SteamCMD 获取 CS2 最新 buildid，
-  与 `state/buildid.json` 对比；检测到更新时自动提交状态并触发重建。
+  与 `state/buildid.json` 对比；检测到更新时触发重建（**不再直接提交 buildid**）。
 - **Rebuild Slim Packages**：检测到更新后自动执行：
-  1. 在本仓库创建新版本 Release（版本号自动递增，如 v1.3.0）；
+  1. 在本仓库创建新版本 Release（版本号自动递增，如 v1.3.0；若最新 Release 没有产物则复用该版本重传）；
   2. 并行重建 Linux（`cs2-slim.tar.gz`）与 Windows（`cs2-slim-win.zip`）核心包；
-  3. 上传资产并标记为 Latest。
+  3. 上传资产并标记为 Latest；
+  4. **构建全部成功后**才把新 buildid 写入 `state/buildid.json`；失败不写入，下一轮检测自动重试。
 
 工作流文件：`.github/workflows/detect-cs2-update.yml`、`.github/workflows/rebuild-slim.yml`
 辅助脚本位于 `scripts/updater/`（buildid 解析 / 工具下载 / 磁盘清理）。
 
 首次运行只记录 buildid 不触发重建；之后每次 CS2 更新都会自动发布新版核心包。
+
+> ⚠️ **构建机磁盘要求**：depot 2347770 约 65GB，GitHub 托管 runner（ubuntu-latest）磁盘通常不足。
+> 请在仓库 Settings → Variables → Actions 配置 `BUILD_RUNNER` 指向自托管 runner（建议 ≥100GB 空闲磁盘）。
+> 构建用 CLI 版本锁定为 `cs2slim-cli@v1.0.11`，避免上游改动导致流水线意外中断。
 
 ## 相关仓库
 
