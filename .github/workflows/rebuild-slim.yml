@@ -92,6 +92,12 @@ jobs:
           repository: cyqmq/cs2slim-cli
           ref: v1.0.11
           path: cs2slim-cli
+      - name: Link repo core into CLI package
+        # CLI 从 <包>/core/filelists 读取核心清单，而 cs2slim-cli 仓库本身不含 core/
+        run: |
+          mkdir -p cs2slim-cli/cs2slim
+          ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
+          ls cs2slim-cli/cs2slim/core/filelists
       - name: Show disk
         run: df -h / || true
 
@@ -146,6 +152,12 @@ jobs:
           repository: cyqmq/cs2slim-cli
           ref: v1.0.11
           path: cs2slim-cli
+      - name: Link repo core into CLI package
+        # CLI 从 <包>/core/filelists 读取核心清单，而 cs2slim-cli 仓库本身不含 core/
+        run: |
+          mkdir -p cs2slim-cli/cs2slim
+          ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
+          ls cs2slim-cli/cs2slim/core/filelists
       - name: Show disk
         run: df -h / || true
 
