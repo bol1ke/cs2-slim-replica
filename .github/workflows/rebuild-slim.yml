@@ -92,12 +92,14 @@ jobs:
           repository: cyqmq/cs2slim-cli
           ref: v1.0.11
           path: cs2slim-cli
-      - name: Link repo core into CLI package
-        # CLI 从 <包>/core/filelists 读取核心清单，而 cs2slim-cli 仓库本身不含 core/
+      - name: Link repo core/scripts into CLI package
+        # CLI 从 <包>/core/filelists 和 <包>/scripts/extract_vpk.py 等找构建脚本，
+        # 而 cs2slim-cli 仓库本身不含这两块（都在本仓库）
         run: |
           mkdir -p cs2slim-cli/cs2slim
           ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
-          ls cs2slim-cli/cs2slim/core/filelists
+          ln -sfn "$PWD/scripts" cs2slim-cli/cs2slim/scripts
+          ls cs2slim-cli/cs2slim/core/filelists cs2slim-cli/cs2slim/scripts/extract_vpk.py cs2slim-cli/cs2slim/scripts/rebuild_slim.py
       - name: Show disk
         run: df -h / || true
 
@@ -152,12 +154,14 @@ jobs:
           repository: cyqmq/cs2slim-cli
           ref: v1.0.11
           path: cs2slim-cli
-      - name: Link repo core into CLI package
-        # CLI 从 <包>/core/filelists 读取核心清单，而 cs2slim-cli 仓库本身不含 core/
+      - name: Link repo core/scripts into CLI package
+        # CLI 从 <包>/core/filelists 和 <包>/scripts/extract_vpk.py 等找构建脚本，
+        # 而 cs2slim-cli 仓库本身不含这两块（都在本仓库）
         run: |
           mkdir -p cs2slim-cli/cs2slim
           ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
-          ls cs2slim-cli/cs2slim/core/filelists
+          ln -sfn "$PWD/scripts" cs2slim-cli/cs2slim/scripts
+          ls cs2slim-cli/cs2slim/core/filelists cs2slim-cli/cs2slim/scripts/extract_vpk.py cs2slim-cli/cs2slim/scripts/rebuild_slim.py
       - name: Show disk
         run: df -h / || true
 
