@@ -204,21 +204,23 @@ def read_archive_data(archive_index, entry_offset, entry_length, archives_dir):
             archive_handles[archive_index] = None
         else:
             archive_handles[archive_index] = open(archive_path, "rb")
-            # 超过上限：关闭并移除最久未使用的已打开句柄
-            if len(archive_handles) > _ARCHIVE_HANDLE_MAX:
-                for idx in list(archive_handles.keys()):
-                    h = archive_handles[idx]
-                    if h is not None:
-                        h.close()
-                        del archive_handles[idx]
-                        break
+        # 超过上限：淘汰最久未使用的缓存项（None 占位也要淘汰，否则缺失包多时会无限增长）
+        while len(archive_handles) > _ARCHIVE_HANDLE_MAX:
+            old_index = next(iter(archive_handles))
+            old_handle = archive_handles.pop(old_index)
+            if old_handle is not None:
+                old_handle.close()
     else:
         archive_handles.move_to_end(archive_index)
     h = archive_handles[archive_index]
     if h is None:
         return None
     h.seek(entry_offset)
-    return h.read(entry_length)
+    data = h.read(entry_length)
+    if len(data) != entry_length:
+        # 编号包被截断/读取不全：宁可判定为缺失，也不要写出半截文件
+        return None
+    return data
 
 
 def main():

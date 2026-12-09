@@ -141,8 +141,9 @@ cd "$(dirname "$0")"
 #   注意：重新拼装/更新核心包会覆盖本文件，修改前请先备份）
 # ============================================================
 
-# 服务端端口（默认 27015；面板注入的 SERVER_PORT 优先级更高）
+# 服务端端口（默认 27015；面板注入的 SERVER_PORT 优先级最高，其次 CS2_PORT）
 export CS2_PORT="${CS2_PORT:-27015}"
+PORT="${SERVER_PORT:-${CS2_PORT:-27015}}"
 
 # 网络模式：1=局域网 | 2=互联网/外网直连(默认, +sv_lan 0 -ip 0.0.0.0) | 3=公开(需 GSLT)
 export CS2_NET_MODE="${CS2_NET_MODE:-2}"
@@ -186,7 +187,7 @@ if [ -n "$PASSWORD" ]; then
 fi
 exec ./game/bin/linuxsteamrt64/cs2 \
   -dedicated +map de_dust2 +hostname "SlimTest" \
-  -maxplayers 12 $BIND_IP -port 27015 \
+  -maxplayers 12 $BIND_IP -port "$PORT" \
   -insecure -condebug +game_type 0 +game_mode 0 \
   +sv_pure 0 +sv_cheats 1 +sv_lan $SV_LAN $NET_ARGS +sv_maxrate 0 \
   +sv_minrate 100000 +sv_maxupdaterate 128 +sv_maxcmdrate 128 \
@@ -264,6 +265,10 @@ def _write_windows_scripts():
 rem CS2 Windows 精简服务端 启动脚本 (de_dust2, -insecure)
 rem 网络参数针对 VPN/TUN 链路优化, 避免 NETWORK_DISCONNECT_OVERFLOW
 cd /d "%~dp0"
+rem ---------- port (SERVER_PORT > CS2_PORT > 27015) ----------
+set "PORT=27015"
+if defined CS2_PORT set "PORT=%CS2_PORT%"
+if defined SERVER_PORT set "PORT=%SERVER_PORT%"
 rem ---------- network mode ----------
 rem CS2_NET_MODE: 1(lan) | 2(internet, default) | 3(public, requires GSLT)
 rem  2 = +sv_lan 0 -ip 0.0.0.0 (reachable from WAN, not in public list)
@@ -300,7 +305,7 @@ rem ---------- server password ----------
 rem CS2_PASSWORD: default empty = no password; if set adds +sv_password.
 set "PASS_ARGS="
 if defined CS2_PASSWORD set "PASS_ARGS=+sv_password "%CS2_PASSWORD%""
-game\bin\win64\cs2.exe -dedicated +map de_dust2 +hostname "SlimTest" -maxplayers 12 %BIND_IP% -port 27015 -insecure -condebug +game_type 0 +game_mode 0 +sv_pure 0 +sv_cheats 1 +sv_lan %SV_LAN% %NET_ARGS% +sv_maxrate 0 +sv_minrate 100000 +sv_maxupdaterate 128 +sv_maxcmdrate 128 +net_maxroutable 1200 %PASS_ARGS%
+game\bin\win64\cs2.exe -dedicated +map de_dust2 +hostname "SlimTest" -maxplayers 12 %BIND_IP% -port %PORT% -insecure -condebug +game_type 0 +game_mode 0 +sv_pure 0 +sv_cheats 1 +sv_lan %SV_LAN% %NET_ARGS% +sv_maxrate 0 +sv_minrate 100000 +sv_maxupdaterate 128 +sv_maxcmdrate 128 +net_maxroutable 1200 %PASS_ARGS%
 """
     readme = """CS2 精简专用服务端 - Windows 版 (de_dust2)
 ===========================================
