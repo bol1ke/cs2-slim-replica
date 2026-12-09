@@ -19,6 +19,11 @@ DD_URL = "https://github.com/SteamRE/DepotDownloader/releases/latest/download/De
 LINUX_MANIFEST_URL = "https://client-update.akamai.steamstatic.com/steam_client_ubuntu12"
 WIN_MANIFEST_URL = "https://client-update.akamai.steamstatic.com/steam_client_win32"
 
+# Steam 客户端组件包下载源（可用 CS2_STEAM_CDN 覆盖；部分网络下 steamcdn-a 不可达）
+STEAM_CDN_BASE = os.environ.get(
+    "CS2_STEAM_CDN", "https://client-update.akamai.steamstatic.com/client"
+).rstrip("/")
+
 
 def download(url, dst, label):
     print(f"[prepare] 下载 {label}: {url}", flush=True)
@@ -60,7 +65,7 @@ def get_steamclient(platform, tools_dir):
     m = re.search(r'"%s\.zip\.([0-9a-f]+)"' % zip_key, content)
     if not m:
         sys.exit(f"ERROR: 无法在 Steam manifest 中找到 {zip_key}.zip 的哈希")
-    zip_url = f"https://steamcdn-a.akamaihd.net/client/{zip_key}.zip.{m.group(1)}"
+    zip_url = f"{STEAM_CDN_BASE}/{zip_key}.zip.{m.group(1)}"
     zip_path = os.path.join("/tmp", f"{zip_key}.zip")
     download(zip_url, zip_path, f"{zip_key}.zip")
 
