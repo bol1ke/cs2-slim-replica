@@ -98,19 +98,19 @@ jobs:
           EOF
 
       - name: Download depots
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry download --config slim-linux.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim download --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
 
       - name: Extract loose files
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry extract --config slim-linux.yaml
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim extract --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml
 
       - name: Clean up numbered packs
         run: python scripts/updater/cleanup_depot.py --workdir ./cs2-build
 
       - name: Build slim tree
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry build --config slim-linux.yaml
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim build --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml
 
       - name: Package
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry package --config slim-linux.yaml --format tar.gz
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim package --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml --format tar.gz
 
       - name: Upload release asset
         env:
@@ -155,19 +155,19 @@ jobs:
           EOF
 
       - name: Download depots
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry download --config slim-win.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim download --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
 
       - name: Extract loose files
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry extract --config slim-win.yaml
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim extract --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml
 
       - name: Clean up numbered packs
         run: python scripts/updater/cleanup_depot.py --workdir ./cs2-build
 
       - name: Build slim tree
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry build --config slim-win.yaml
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim build --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml
 
       - name: Package
-        run: python cs2slim-cli/cs2slim.py --registry-base https://raw.githubusercontent.com/cyqmq/cs2-slim-replica/main/registry package --config slim-win.yaml --format zip
+        run: PYTHONPATH="$PWD/cs2slim-cli" python -m cs2slim package --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml --format zip
 
       - name: Upload release asset
         env:
