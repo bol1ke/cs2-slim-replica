@@ -32,6 +32,10 @@
 #                 GSLT 来源优先 CS2_GSLT > GSLT > CS2LM_GSLT；档3无 GSLT 时回退档2。
 #                 警告: 本精简服务端非认证/可能违规，公开绑定 GSLT 可能导致该 Steam 账号被 GSLT 服务封禁。
 #   CS2_PASSWORD 服务器进入密码（默认空=无密码），非空时追加 +sv_password。
+#   CS2_MAP       启动地图（默认 de_dust2）
+#   CS2_HOSTNAME  服务器名（默认 SlimTest）
+#   CS2_MAXPLAYERS 最大玩家数（默认 12）
+#   CS2_SV_CHEATS sv_cheats 开关（默认 0，安全）
 
 # ============================================================
 # ★ 运行 / 启动配置（简幻欢等面板启动命令固定为 bash start.sh，
@@ -97,6 +101,12 @@ cd "$SLIM_DIR" || { echo "[cs2slim] 错误: 无法进入 $SLIM_DIR" >&2; exit 1;
 
 # 端口：面板参数 SERVER_PORT 优先，其次用户变量 CS2_PORT，默认 27015
 PORT="${SERVER_PORT:-${CS2_PORT:-27015}}"
+
+# 启动地图 / 主机名 / 最大玩家数 / sv_cheats（与 start_server.sh 保持一致，均可由环境变量覆盖）
+export CS2_MAP="${CS2_MAP:-de_dust2}"
+export CS2_HOSTNAME="${CS2_HOSTNAME:-SlimTest}"
+export CS2_MAXPLAYERS="${CS2_MAXPLAYERS:-12}"
+export CS2_SV_CHEATS="${CS2_SV_CHEATS:-0}"
 
 # 首次菜单标记：菜单只在首次交互启动时显示，之后不再显示（除非显式 menu / CS2LM_MENU=1）
 MENU_SEEN_FILE="$SLIM_DIR/.cs2slim_menu_seen"
@@ -362,10 +372,10 @@ fi
 
 # ---------- 7. 启动服务端 ----------
 exec ./game/bin/linuxsteamrt64/cs2 \
-  -dedicated +map de_dust2 +hostname "SlimTest" \
-  -maxplayers 12 $BIND_IP -port "$PORT" \
+  -dedicated +map "$CS2_MAP" +hostname "$CS2_HOSTNAME" \
+  -maxplayers "$CS2_MAXPLAYERS" $BIND_IP -port "$PORT" \
   -insecure -condebug +game_type 0 +game_mode 0 \
-  +sv_pure 0 +sv_cheats 1 \
+  +sv_pure 0 +sv_cheats "$CS2_SV_CHEATS" \
   +sv_lan $SV_LAN $NET_ARGS +sv_maxrate 0 +sv_minrate 100000 \
   +sv_maxupdaterate 128 +sv_maxcmdrate 128 +net_maxroutable 1200 \
   ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
