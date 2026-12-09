@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -25,13 +26,39 @@ STEAM_CDN_BASE = os.environ.get(
 ).rstrip("/")
 
 
+def _gh_proxy(url):
+    """CS2_GH_PROXY（如 https://ghfast.top）代理 github.com / raw 下载，空则不代理。"""
+    proxy = os.environ.get("CS2_GH_PROXY", "").strip().rstrip("/")
+    if proxy and (
+        url.startswith("https://github.com/")
+        or url.startswith("https://raw.githubusercontent.com/")
+    ):
+        return f"{proxy}/{url}"
+    return ""
+
+
 def download(url, dst, label):
     print(f"[prepare] 下载 {label}: {url}", flush=True)
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     tmp = dst + ".part"
-    urllib.request.urlretrieve(url, tmp)
-    os.replace(tmp, dst)
-    print(f"[prepare] {label} -> {dst} ({os.path.getsize(dst)} bytes)", flush=True)
+    attempts = [url, url, url]
+    mirror = _gh_proxy(url)
+    if mirror:
+        attempts.extend([mirror, mirror])
+    last_err = None
+    for i, attempt in enumerate(attempts, 1):
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            urllib.request.urlretrieve(attempt, tmp)
+            os.replace(tmp, dst)
+            print(f"[prepare] {label} -> {dst} ({os.path.getsize(dst)} bytes)", flush=True)
+            return
+        except Exception as e:  # 直连 GitHub 偶发 reset，重试/回退镜像
+            last_err = e
+            print(f"[prepare] 下载失败({i}/{len(attempts)}) {label}: {e}", flush=True)
+            time.sleep(2)
+    raise SystemExit(f"ERROR: 下载失败 {label}: {last_err}")
 
 
 def extract_zip(zip_path, members, out_dir):
