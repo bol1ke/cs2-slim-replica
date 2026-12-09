@@ -22,11 +22,9 @@ permissions:
   contents: write
 
 env:
+  GH_TOKEN: ${{ github.token }}
   # 网络受限环境：CLI 会用该前缀代理 github.com / raw.githubusercontent.com 下载
   CS2_GH_PROXY: https://ghfast.top
-
-env:
-  GH_TOKEN: ${{ github.token }}
 
 concurrency:
   group: cs2-slim-rebuild
