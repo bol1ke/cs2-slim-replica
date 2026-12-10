@@ -15,6 +15,10 @@ on:
         description: '触发重建的 CS2 buildid（可留空，自动读状态文件）'
         required: false
         default: ''
+      maps:
+        description: '额外地图（逗号分隔，如 de_mirage,de_inferno；留空=仅 de_dust2）'
+        required: false
+        default: ''
   repository_dispatch:
     types: [rebuild]
 
@@ -108,9 +112,12 @@ jobs:
 
       - name: Generate config
         run: |
-          cat > slim-linux.yaml <<'EOF'
+          MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || '' }}"
+          MAPS_YAML="[$(printf '%s' "$MAPS" | tr -d ' ')]"
+          echo "地图: $MAPS_YAML"
+          cat > slim-linux.yaml <<EOF
           platform: linux
-          maps: []
+          maps: ${MAPS_YAML}
           features: []
           workdir: ./cs2-build
           EOF
@@ -170,9 +177,12 @@ jobs:
 
       - name: Generate config
         run: |
-          cat > slim-win.yaml <<'EOF'
+          MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || '' }}"
+          MAPS_YAML="[$(printf '%s' "$MAPS" | tr -d ' ')]"
+          echo "地图: $MAPS_YAML"
+          cat > slim-win.yaml <<EOF
           platform: win64
-          maps: []
+          maps: ${MAPS_YAML}
           features: []
           workdir: ./cs2-build
           EOF
