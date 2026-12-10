@@ -37,6 +37,13 @@ def _gh_proxy(url):
     return ""
 
 
+def _download_once(url, tmp):
+    """带超时的流式下载（urlretrieve 没有 timeout，会永久卡住）。"""
+    req = urllib.request.Request(url, headers={"User-Agent": "cs2-slim/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        shutil.copyfileobj(r, f, 1024 * 1024)
+
+
 def download(url, dst, label):
     print(f"[prepare] 下载 {label}: {url}", flush=True)
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
@@ -50,7 +57,7 @@ def download(url, dst, label):
         try:
             if os.path.exists(tmp):
                 os.remove(tmp)
-            urllib.request.urlretrieve(attempt, tmp)
+            _download_once(attempt, tmp)
             os.replace(tmp, dst)
             print(f"[prepare] {label} -> {dst} ({os.path.getsize(dst)} bytes)", flush=True)
             return
