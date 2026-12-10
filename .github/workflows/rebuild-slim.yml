@@ -2,8 +2,9 @@ name: Rebuild Slim Packages
 
 # 检测到 CS2 更新后自动重建（也可手动触发）：
 #   1. create-release: 计算下一个版本号并创建 Release
-#   2. build-linux / build-windows: 并行从 depot 重建 Linux/Windows 核心包并上传
-#   3. finalize: 将新 Release 标记为 Latest
+#   2. build-linux: 下载 depot -> 动态解析补齐当前 buildid 所需 pak01_XXX.vpk -> 提取散文件 -> 组装并上传 Linux 包
+#   3. build-windows: 复用同一自托管 runner 已提取的共享内容（若为独立云端 runner 则自动完整下载提取）-> 组装并上传 Windows 包
+#   4. finalize: 将新 Release 标记为 Latest 并更新 state/buildid.json
 #
 # 本工作流只操作当前仓库（cs2-slim-replica），使用 GITHUB_TOKEN 即可，
 # 无需额外配置 secret。
@@ -16,9 +17,9 @@ on:
         required: false
         default: ''
       maps:
-        description: '额外地图（逗号分隔，如 de_mirage,de_inferno；留空=仅 de_dust2）'
+        description: '额外地图（逗号分隔；传 none 仅构建 de_dust2）'
         required: false
-        default: ''
+        default: 'de_mirage,de_inferno,de_ancient,de_anubis,de_nuke'
   repository_dispatch:
     types: [rebuild]
 
@@ -81,7 +82,7 @@ jobs:
             else
               gh release create "$TAG" --repo "$REPO" \
                 --title "CS2 Slim 精简服务端 ${MAJOR}.$((MINOR+1)).0 (CS2 更新重建 buildid ${BID})" \
-                --notes "$(printf '检测到 CS2 更新 (buildid %s)，自动重建。\n- Linux 核心包: cs2-slim.tar.gz\n- Windows 核心包: cs2-slim-win.zip' "${BID}")" \
+                --notes "$(printf '检测到 CS2 更新 (buildid %s)，动态解析 VPK 编号包自动重建。\n- Linux 核心包: cs2-slim.tar.gz\n- Windows 核心包: cs2-slim-win.zip' "${BID}")" \
                 --latest=false
             fi
           fi
@@ -100,24 +101,32 @@ jobs:
           ref: v1.0.11
           path: cs2slim-cli
       - name: Link repo core/scripts into CLI package
-        # CLI 从 <包>/core/filelists 和 <包>/scripts/extract_vpk.py 等找构建脚本，
-        # 而 cs2slim-cli 仓库本身不含这两块（都在本仓库）
         run: |
           mkdir -p cs2slim-cli/cs2slim
           ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
           ln -sfn "$PWD/scripts" cs2slim-cli/cs2slim/scripts
           ls cs2slim-cli/cs2slim/core/filelists cs2slim-cli/cs2slim/scripts/extract_vpk.py cs2slim-cli/cs2slim/scripts/rebuild_slim.py
-      - name: Show disk
-        run: df -h / || true
+      - name: Clean stale build artifacts
+        run: |
+          rm -rf cs2-build/loose cs2-build/slim cs2-build/slim-win cs2-build/.shared_ready
+          rm -f cs2-build/cs2-slim*
+          df -h / || true
 
       - name: Prepare tools
         run: python3 scripts/updater/prepare_tools.py --workdir ./cs2-build --platform linux
 
       - name: Generate config
         run: |
-          MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || '' }}"
-          MAPS_YAML="[$(printf '%s' "$MAPS" | tr -d ' ')]"
+          RAW_MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || vars.DEFAULT_MAPS || 'de_mirage,de_inferno,de_ancient,de_anubis,de_nuke' }}"
+          if [ "$RAW_MAPS" = "none" ] || [ "$RAW_MAPS" = "solo" ]; then
+            MAPS=""
+          else
+            MAPS="$(printf '%s' "$RAW_MAPS" | tr -d ' ')"
+          fi
+          MAPS_YAML="[${MAPS}]"
           echo "地图: $MAPS_YAML"
+          mkdir -p cs2-build
+          printf '%s' "$MAPS" > cs2-build/.maps_arg
           cat > slim-linux.yaml <<EOF
           platform: linux
           maps: ${MAPS_YAML}
@@ -125,17 +134,58 @@ jobs:
           workdir: ./cs2-build
           EOF
 
-      - name: Download depots
+      - name: Download depots (index, maps & linux binaries)
         run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim download --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
+
+      - name: Resolve and download dynamic VPK numbered packs
+        run: |
+          MAPS="$(cat cs2-build/.maps_arg)"
+          python3 scripts/updater/resolve_vpk_archives.py \
+            --workdir ./cs2-build \
+            --maps "$MAPS" \
+            --base-filelist ./cs2-build/filelist_2347770_combined.txt \
+            --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
 
       - name: Extract loose files
         run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim extract --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml
 
       - name: Clean up numbered packs
-        run: python3 scripts/updater/cleanup_depot.py --workdir ./cs2-build
+        run: |
+          python3 scripts/updater/cleanup_depot.py --workdir ./cs2-build
+          printf '%s|%s|%s' "${{ needs.create-release.outputs.tag }}" "${{ needs.create-release.outputs.buildid }}" "$(cat cs2-build/.maps_arg)" > cs2-build/.shared_ready
 
       - name: Build slim tree
         run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim build --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml
+
+      - name: Verify slim tree integrity
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys
+          slim = "cs2-build/slim"
+          must_exist = [
+              f"{slim}/game/bin/linuxsteamrt64/cs2",
+              f"{slim}/game/core/resource/core.gameevents",
+              f"{slim}/game/csgo/botprofile.db",
+              f"{slim}/game/csgo/maps/de_dust2.vpk",
+              f"{slim}/steamclient.so",
+          ]
+          maps_arg = open("cs2-build/.maps_arg").read().strip()
+          for m in [x for x in maps_arg.split(",") if x]:
+              must_exist.append(f"{slim}/game/csgo/maps/{m}.vpk")
+          for p in must_exist:
+              if not os.path.exists(p) or os.path.getsize(p) == 0:
+                  sys.exit(f"完整性校验失败，缺少关键文件: {p}")
+          vdata = glob.glob(f"{slim}/game/csgo/scripts/**/*.vdata_c", recursive=True)
+          vnmgraph = glob.glob(f"{slim}/game/csgo/animation/**/*.vnmgraph_c", recursive=True)
+          vnmclip = glob.glob(f"{slim}/game/csgo/animation/**/*.vnmclip_c", recursive=True)
+          leftover_pak = glob.glob(f"{slim}/game/**/pak01_*.vpk", recursive=True)
+          print(f"[verify] vdata_c={len(vdata)}, vnmgraph_c={len(vnmgraph)}, vnmclip_c={len(vnmclip)}, leftover_pak={len(leftover_pak)}")
+          if len(vdata) < 5 or len(vnmgraph) < 100 or len(vnmclip) < 2000:
+              sys.exit("完整性校验失败：关键脚本或动画资源数量异常偏少")
+          if leftover_pak:
+              sys.exit(f"完整性校验失败：残留 pak01 VPK: {leftover_pak[:5]}")
+          print("[verify] Linux 精简树完整性校验通过！")
+          PY
 
       - name: Package
         run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim package --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-linux.yaml --format tar.gz
@@ -157,12 +207,13 @@ jobs:
             gh release upload "$TAG" "$FILE" cs2-build/cs2-slim.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --clobber
             echo "已上传 cs2-slim.tar.gz (+.sha256) 到 $TAG"
           fi
+          rm -rf cs2-build/slim cs2-build/cs2-slim-linux.tar.gz cs2-build/cs2-slim.tar.gz cs2-build/cs2-slim.tar.gz.part-* cs2-build/cs2-slim.tar.gz.sha256
 
       - name: Show final disk
         run: df -h / || true
 
   build-windows:
-    needs: create-release
+    needs: [create-release, build-linux]
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 360
     steps:
@@ -174,8 +225,6 @@ jobs:
           ref: v1.0.11
           path: cs2slim-cli
       - name: Link repo core/scripts into CLI package
-        # CLI 从 <包>/core/filelists 和 <包>/scripts/extract_vpk.py 等找构建脚本，
-        # 而 cs2slim-cli 仓库本身不含这两块（都在本仓库）
         run: |
           mkdir -p cs2slim-cli/cs2slim
           ln -sfn "$PWD/core" cs2slim-cli/cs2slim/core
@@ -189,9 +238,16 @@ jobs:
 
       - name: Generate config
         run: |
-          MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || '' }}"
-          MAPS_YAML="[$(printf '%s' "$MAPS" | tr -d ' ')]"
+          RAW_MAPS="${{ github.event.inputs.maps || github.event.client_payload.maps || vars.DEFAULT_MAPS || 'de_mirage,de_inferno,de_ancient,de_anubis,de_nuke' }}"
+          if [ "$RAW_MAPS" = "none" ] || [ "$RAW_MAPS" = "solo" ]; then
+            MAPS=""
+          else
+            MAPS="$(printf '%s' "$RAW_MAPS" | tr -d ' ')"
+          fi
+          MAPS_YAML="[${MAPS}]"
           echo "地图: $MAPS_YAML"
+          mkdir -p cs2-build
+          printf '%s' "$MAPS" > cs2-build/.maps_arg
           cat > slim-win.yaml <<EOF
           platform: win64
           maps: ${MAPS_YAML}
@@ -199,14 +255,26 @@ jobs:
           workdir: ./cs2-build
           EOF
 
-      - name: Download depots
-        run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim download --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
-
-      - name: Extract loose files
-        run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim extract --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml
-
-      - name: Clean up numbered packs
-        run: python3 scripts/updater/cleanup_depot.py --workdir ./cs2-build
+      - name: Download & extract (reuse shared loose files if built on same runner)
+        run: |
+          MAPS="$(cat cs2-build/.maps_arg)"
+          EXPECTED="${{ needs.create-release.outputs.tag }}|${{ needs.create-release.outputs.buildid }}|${MAPS}"
+          CURRENT="$(cat cs2-build/.shared_ready 2>/dev/null || true)"
+          if [ "$CURRENT" = "$EXPECTED" ] && [ -d cs2-build/loose/game/csgo/scripts ] && [ -f cs2-build/depot/2347770/game/csgo/steam.inf ]; then
+            echo "[reuse] 检测到同一 runner 已完成共享内容提取 ($EXPECTED)，仅下载 Windows 服务端二进制 (depot 2347771) ..."
+            "$PWD/cs2-build/tools/DepotDownloader" -app 730 -depot 2347771 -dir "$PWD/cs2-build/depot/2347771" -filelist "$PWD/core/filelists/filelist_2347771.txt"
+          else
+            echo "[full] 独立 runner 环境，执行完整共享内容下载与动态 VPK 提取 ..."
+            rm -rf cs2-build/loose
+            PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim download --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
+            python3 scripts/updater/resolve_vpk_archives.py \
+              --workdir ./cs2-build \
+              --maps "$MAPS" \
+              --base-filelist ./cs2-build/filelist_2347770_combined.txt \
+              --depot-tool "$PWD/cs2-build/tools/DepotDownloader"
+            PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim extract --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml
+            python3 scripts/updater/cleanup_depot.py --workdir ./cs2-build
+          fi
 
       - name: Build slim tree
         run: PYTHONPATH="$PWD/cs2slim-cli" python3 -m cs2slim build --registry-base https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/registry --config slim-win.yaml
@@ -231,6 +299,7 @@ jobs:
             gh release upload "$TAG" "$FILE" cs2-build/cs2-slim-win.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
             echo "已上传 cs2-slim-win.zip (+.sha256) 到 $TAG"
           fi
+          rm -rf cs2-build/slim-win cs2-build/cs2-slim-win64.zip cs2-build/cs2-slim-win.zip cs2-build/cs2-slim-win.zip.part-* cs2-build/cs2-slim-win.zip.sha256
 
       - name: Show final disk
         run: df -h / || true
