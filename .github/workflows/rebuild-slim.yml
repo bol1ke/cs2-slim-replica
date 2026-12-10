@@ -60,13 +60,16 @@ jobs:
           REPO="$GITHUB_REPOSITORY"
           BID="${{ steps.buildid.outputs.buildid }}"
           LAST=$(gh release list --repo "$REPO" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
-          LAST_ASSETS=0
+          ASSET_NAMES=""
           if [ -n "$LAST" ]; then
-            LAST_ASSETS=$(gh release view "$LAST" --repo "$REPO" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+            ASSET_NAMES=$(gh release view "$LAST" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null || true)
           fi
-          if [ -n "$LAST" ] && [ "$LAST_ASSETS" = "0" ]; then
+          HAS_LINUX=0; HAS_WIN=0
+          if printf '%s\n' "$ASSET_NAMES" | grep -qE '^cs2-slim\.tar\.gz(\.part-[0-9]+)?$'; then HAS_LINUX=1; fi
+          if printf '%s\n' "$ASSET_NAMES" | grep -qE '^cs2-slim-win\.zip(\.part-[0-9]+)?$'; then HAS_WIN=1; fi
+          if [ -n "$LAST" ] && { [ "$HAS_LINUX" = "0" ] || [ "$HAS_WIN" = "0" ]; }; then
             TAG="$LAST"
-            echo "最新 Release $TAG 没有产物（上次构建失败），复用该版本重新上传"
+            echo "最新 Release $TAG 缺少 Linux/Windows 包（上次构建未完成），复用该版本补传"
           else
             BASE=$(echo "${LAST:-v1.2.0}" | sed -n 's/^v\([0-9]*\)\.\([0-9]*\)\.[0-9]*$/\1.\2/p')
             if [ -z "$BASE" ]; then BASE="1.2"; fi
