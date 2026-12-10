@@ -143,8 +143,17 @@ jobs:
         run: |
           cp cs2-build/cs2-slim-linux.tar.gz cs2-build/cs2-slim.tar.gz
           ( cd cs2-build && sha256sum cs2-slim.tar.gz > cs2-slim.tar.gz.sha256 )
-          gh release upload "$TAG" cs2-build/cs2-slim.tar.gz cs2-build/cs2-slim.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --clobber
-          echo "已上传 cs2-slim.tar.gz (+.sha256) 到 $TAG"
+          FILE=cs2-build/cs2-slim.tar.gz
+          SIZE=$(stat -c%s "$FILE")
+          if [ "$SIZE" -gt 2000000000 ]; then
+            rm -f cs2-build/cs2-slim.tar.gz.part-*
+            split -b 1900M -d -a 2 "$FILE" cs2-build/cs2-slim.tar.gz.part-
+            gh release upload "$TAG" cs2-build/cs2-slim.tar.gz.part-* cs2-build/cs2-slim.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+            echo "包 ${SIZE} 字节（超过 2GB），已分卷上传 $(ls cs2-build/cs2-slim.tar.gz.part-* | wc -l) 卷"
+          else
+            gh release upload "$TAG" "$FILE" cs2-build/cs2-slim.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+            echo "已上传 cs2-slim.tar.gz (+.sha256) 到 $TAG"
+          fi
 
       - name: Show final disk
         run: df -h / || true
@@ -208,8 +217,17 @@ jobs:
         run: |
           cp cs2-build/cs2-slim-win64.zip cs2-build/cs2-slim-win.zip
           ( cd cs2-build && sha256sum cs2-slim-win.zip > cs2-slim-win.zip.sha256 )
-          gh release upload "$TAG" cs2-build/cs2-slim-win.zip cs2-build/cs2-slim-win.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
-          echo "已上传 cs2-slim-win.zip (+.sha256) 到 $TAG"
+          FILE=cs2-build/cs2-slim-win.zip
+          SIZE=$(stat -c%s "$FILE")
+          if [ "$SIZE" -gt 2000000000 ]; then
+            rm -f cs2-build/cs2-slim-win.zip.part-*
+            split -b 1900M -d -a 2 "$FILE" cs2-build/cs2-slim-win.zip.part-
+            gh release upload "$TAG" cs2-build/cs2-slim-win.zip.part-* cs2-build/cs2-slim-win.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+            echo "包 ${SIZE} 字节（超过 2GB），已分卷上传 $(ls cs2-build/cs2-slim-win.zip.part-* | wc -l) 卷"
+          else
+            gh release upload "$TAG" "$FILE" cs2-build/cs2-slim-win.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+            echo "已上传 cs2-slim-win.zip (+.sha256) 到 $TAG"
+          fi
 
       - name: Show final disk
         run: df -h / || true
