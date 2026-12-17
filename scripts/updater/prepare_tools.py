@@ -37,35 +37,47 @@ def _gh_proxy(url):
     return ""
 
 
-def _download_once(url, tmp):
+def _download_once(url, tmp, timeout=60):
     """带超时的流式下载（urlretrieve 没有 timeout，会永久卡住）。"""
     req = urllib.request.Request(url, headers={"User-Agent": "cs2-slim/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f, 1024 * 1024)
+
+
+def _download_to(url, dst, label, timeout=45):
+    tmp = dst + ".part"
+    try:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        _download_once(url, tmp, timeout=timeout)
+        os.replace(tmp, dst)
+        print(f"[prepare] {label} -> {dst} ({os.path.getsize(dst)} bytes)", flush=True)
+        return True
+    except Exception as e:
+        print(f"[prepare] 下载失败 {label}: {e}", flush=True)
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+        return False
 
 
 def download(url, dst, label):
     print(f"[prepare] 下载 {label}: {url}", flush=True)
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
-    tmp = dst + ".part"
-    attempts = [url, url, url]
+    # 镜像优先（直连 GitHub 常被限速/超时），再回退直连
+    candidates = []
     mirror = _gh_proxy(url)
     if mirror:
-        attempts.extend([mirror, mirror])
+        candidates.extend([mirror, mirror])
+    candidates.extend([url, url, url])
     last_err = None
-    for i, attempt in enumerate(attempts, 1):
-        try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            _download_once(attempt, tmp)
-            os.replace(tmp, dst)
-            print(f"[prepare] {label} -> {dst} ({os.path.getsize(dst)} bytes)", flush=True)
+    for i, attempt in enumerate(candidates, 1):
+        if _download_to(attempt, dst, label):
             return
-        except Exception as e:  # 直连 GitHub 偶发 reset，重试/回退镜像
-            last_err = e
-            print(f"[prepare] 下载失败({i}/{len(attempts)}) {label}: {e}", flush=True)
-            time.sleep(2)
-    raise SystemExit(f"ERROR: 下载失败 {label}: {last_err}")
+        time.sleep(2)
+    raise SystemExit(f"ERROR: 下载失败 {label}（已尝试 {len(candidates)} 次，含镜像回退）")
 
 
 def extract_zip(zip_path, members, out_dir):
