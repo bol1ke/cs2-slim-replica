@@ -1,0 +1,12 @@
+name: Probe SimpFun API
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        run: |
+          set -x
+          curl -sS --max-time 20 -o /dev/null -w "detail_http=%{http_code} time=%{time_total}\n" "https://api.simpfun.cn/api/ins/915892/detail" || true
+          curl -sS --max-time 20 -o /dev/null -w "home_http=%{http_code} time=%{time_total}\n" "https://api.simpfun.cn/" || true
